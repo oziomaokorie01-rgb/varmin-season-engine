@@ -53,6 +53,7 @@ export function App() {
   const [streak, setStreak] = useState(0);
   const [best, setBest] = useState(() => { try { return Number(localStorage.getItem('vs-best') ?? 0); } catch { return 0; } });
   const [shake, setShake] = useState(0);
+  const [wagerInput, setWagerInput] = useState('1');
 
   const activeKey = useRef<string | null>(null);
   const pendingHole = useRef<number | null>(null);
@@ -186,8 +187,19 @@ export function App() {
           if (raw != null && raw !== 'unknown') { const s = String(raw); if (/^[0-9]+$/.test(s)) cap = BigInt(s); }
         }
       } catch { /* no cap */ }
-      const typed = parseUnits('1', decimals);
-      const wager = (cap != null && typed > cap ? cap : typed).toString();
+      let floor: bigint | null = null;
+      try {
+        if (typeof (hostApi as any).getMinWager === 'function') {
+          const mn: any = await (hostApi as any).getMinWager({ gameData });
+          const rawM = mn == null ? null : (typeof mn === 'object' ? (mn.limit ?? mn.minWager ?? mn.wager ?? mn.value ?? null) : mn);
+          if (rawM != null && rawM !== 'unknown') { const s2 = String(rawM); if (/^[0-9]+$/.test(s2)) floor = BigInt(s2); }
+        }
+      } catch { /* no floor */ }
+      const typed = parseUnits(wagerInput || '1', decimals);
+      let w = typed;
+      if (cap != null && w > cap) w = cap;
+      if (floor != null && w < floor) w = floor;
+      const wager = w.toString();
       const res = await hostApi.openSession({ wager, gameData });
       activeKey.current = res.sessionKey;
     } catch (e: any) {
@@ -248,7 +260,15 @@ export function App() {
                 <div className="vs-gun__tag">{g.tag}</div>
               </button>
             ))}
-            <button className="vs-cta" onClick={bet}>ENTER THE BARN // 1.00 {symbol}</button>
+            <div className="vs-wagerrow">
+              <input className="vs-wagerinput" value={wagerInput} inputMode="decimal" onChange={(e) => setWagerInput(e.target.value.replace(/[^0-9.]/g, ''))} />
+              <span className="vs-wagercur">{symbol}</span>
+              {[0.5, 2, 5, 10].map((v) => (
+                <button key={v} className="vs-chip" onClick={() => { setWagerInput(String(v)); sfx.click(); }}>{v}</button>
+              ))}
+              <button className="vs-chip" onClick={() => { setWagerInput('100000'); sfx.click(); }}>MAX</button>
+            </div>
+            <button className="vs-cta" onClick={bet}>ENTER THE BARN // {wagerInput || '1'} {symbol}</button>
           </div>
         )}
 
@@ -380,6 +400,11 @@ const CSS = `
 .vs-hist{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;justify-content:center}
 .vs-hchip{font-size:11px;border:2px solid #6b5638;border-radius:999px;padding:3px 10px;color:#c9a25f}
 .vs-hchip--w{border-color:#2f6b3a;color:#9fe3a9}
+.vs-wagerrow{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.vs-wagerinput{width:110px;background:#160d07;border:3px solid #1a0f08;outline:2px solid #6b5638;border-radius:8px;color:#f0e4c8;font-size:18px;padding:10px;text-align:right;font-family:'Special Elite',monospace}
+.vs-wagercur{font-size:12px;color:#c9a25f;letter-spacing:1px}
+.vs-chip{font-family:'Rye',serif;background:#3a2a18;color:#e8b64c;border:2px solid #c9a25f;border-radius:999px;padding:8px 14px;font-size:13px;cursor:pointer}
+.vs-chip:hover{background:#c9a25f;color:#1a0f08}
 .vs-feather{position:fixed;top:-12px;width:10px;height:16px;border-radius:50% 50% 50% 0;background:#f5efdf;opacity:.9;animation:vsfall 1.9s ease-in forwards;pointer-events:none;z-index:40}
 @keyframes vsfall{to{transform:translateY(110vh) rotate(420deg);opacity:.6}}
 `;
